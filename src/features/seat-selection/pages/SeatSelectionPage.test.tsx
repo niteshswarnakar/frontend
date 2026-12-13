@@ -147,7 +147,8 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     const mine = screen.getByRole('button', { name: 'Seat GA-1, GA, reserved by you' })
     expect(mine).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('1 seat(s)')).toBeInTheDocument()
-    expect(screen.getByText(/Hold expires in \d+:\d{2}/)).toBeInTheDocument()
+    // First tap starts the 6-minute hold countdown (from expires_at).
+    expect(screen.getByText(/Hold expires in [56]:\d{2}/)).toBeInTheDocument()
     expect(storedActiveBooking()).toEqual({ eventId: 'e1', bookingId: 'b1' })
 
     await user.click(mine)
@@ -257,7 +258,6 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
 
     renderPage()
 
-    await user.type(screen.getByLabelText('Card last 4 digits'), '4242')
     await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
 
     expect(payMutateMock).toHaveBeenCalledWith(
@@ -270,7 +270,7 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     expect(screen.getByText('GA-1')).toBeInTheDocument()
   })
 
-  it('declined payment (0000) clears the hold and shows the failure message', async () => {
+  it('declined payment clears the hold and shows the failure message', async () => {
     const user = userEvent.setup()
     useBookingMock.mockReturnValue({
       data: makeBooking(),
@@ -292,12 +292,11 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
 
     renderPage()
 
-    await user.type(screen.getByLabelText('Card last 4 digits'), '0000')
     await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
 
     expect(screen.getByText(/Payment failed/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Seat GA-1, GA, available' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Pay \$10/ })).not.toBeInTheDocument()
   })
 
   it('restores a saved pending hold on load (my seats + countdown)', () => {

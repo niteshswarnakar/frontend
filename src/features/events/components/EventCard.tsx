@@ -21,13 +21,16 @@ export function EventCard({ event, className }: EventCardProps) {
   return (
     <li
       className={cn(
-        'flex flex-col rounded-xl border border-slate-800 bg-slate-900/60 p-5',
+        'relative flex flex-col rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition-colors hover:border-slate-600',
         className,
       )}
     >
       <div className="flex items-start justify-between gap-3">
         <h2 className="font-semibold text-white">
-          <Link to={paths.eventDetail(event.id)} className="hover:text-indigo-300">
+          <Link
+            to={paths.eventDetail(event.id)}
+            className="hover:text-indigo-300 after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-indigo-400"
+          >
             {event.name}
           </Link>
         </h2>
@@ -51,7 +54,7 @@ export function EventCard({ event, className }: EventCardProps) {
         <span className="text-xs whitespace-nowrap text-slate-500">
           {event.totals.available} of {event.totals.total} seats available
         </span>
-        <span className="flex items-center gap-3 text-sm font-medium whitespace-nowrap">
+        <span className="relative z-10 flex items-center gap-3 text-sm font-medium whitespace-nowrap">
           <Link to={paths.eventDetail(event.id)} className="text-slate-300 hover:text-white">
             Details →
           </Link>

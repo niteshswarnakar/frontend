@@ -34,8 +34,10 @@ export async function createBooking(input: CreateBookingInput): Promise<Booking>
 
 export async function fetchBooking(bookingId: string): Promise<Booking> {
   const { data, response } = await api.GET('/bookings/{id}', {
-    params: { path: { id: bookingId } },
-    headers: { 'X-User-ID': getUserId() },
+    params: {
+      path: { id: bookingId },
+      header: { 'X-User-ID': getUserId() },
+    },
   })
   return unwrap<Booking>({ data, response })
 }
@@ -79,8 +81,10 @@ export async function removeSeatFromBooking(bookingId: string, seatId: string): 
  */
 export async function payBooking(bookingId: string, cardLastFour: string): Promise<Booking> {
   const { data, response } = await api.POST('/bookings/{id}/pay', {
-    params: { path: { id: bookingId } },
-    headers: { 'X-User-ID': getUserId() },
+    params: {
+      path: { id: bookingId },
+      header: { 'X-User-ID': getUserId() },
+    },
     body: { card_last_four: cardLastFour },
   })
   return unwrap<Booking>({ data, response })

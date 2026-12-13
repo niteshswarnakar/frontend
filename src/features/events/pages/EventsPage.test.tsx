@@ -88,6 +88,10 @@ describe('EventsPage', () => {
       'href',
       '/events/new',
     )
+    // Whole card is clickable: the title link is stretched over the card.
+    const cardLink = screen.getByRole('link', { name: 'Neon Nights' })
+    expect(cardLink).toHaveAttribute('href', '/events/e1')
+    expect(cardLink.className).toContain('after:inset-0')
   })
 
   it('shows an error state with a retry action', async () => {

@@ -6,8 +6,12 @@ export function useNow(intervalMs: number, enabled: boolean): number {
 
   useEffect(() => {
     if (!enabled) return
+    const immediate = window.setTimeout(() => setNow(Date.now()), 0)
     const timer = window.setInterval(() => setNow(Date.now()), intervalMs)
-    return () => window.clearInterval(timer)
+    return () => {
+      window.clearTimeout(immediate)
+      window.clearInterval(timer)
+    }
   }, [intervalMs, enabled])
 
   return now

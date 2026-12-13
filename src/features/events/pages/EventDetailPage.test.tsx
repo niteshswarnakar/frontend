@@ -15,6 +15,28 @@ vi.mock('../api', () => ({
   createEvent: vi.fn(),
 }))
 
+// The detail page embeds the seat-selection grid; stub its seats query.
+vi.mock('@/features/seat-selection/hooks', () => ({
+  useEventSeats: () => ({
+    data: {
+      tiers: [
+        {
+          id: 't-ga',
+          name: 'ga',
+          display_name: 'GA',
+          price_dollar: 10,
+          availability: { total: 1, available: 1, reserved: 0, sold: 0, unavailable: 0 },
+        },
+      ],
+      seats: [{ id: 's-ga-1', label: 'GA-1', tier: 'ga', seat_number: 1, status: 'AVAILABLE' }],
+    },
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
+
 const event = {
   id: 'e1',
   name: 'Neon Nights',
@@ -67,7 +89,7 @@ describe('EventDetailPage', () => {
     fetchEventMock.mockReset()
   })
 
-  it('renders event info, totals, tier breakdown and a seat-selection link', async () => {
+  it('renders event info, totals, tier breakdown and the seat grid inline', async () => {
     fetchEventMock.mockResolvedValue(event)
 
     renderPage()
@@ -76,34 +98,31 @@ describe('EventDetailPage', () => {
     expect(screen.getByText('City Arena')).toBeInTheDocument()
     expect(screen.getByText('published')).toBeInTheDocument()
 
-    // Totals stats
-    expect(screen.getByText('Available')).toBeInTheDocument()
+    // Totals stats (the embedded seat grid adds its own availability text)
+    expect(screen.getAllByText('Available').length).toBeGreaterThan(0)
     expect(screen.getByText('Total')).toBeInTheDocument()
 
-    // Per-tier rows with availability bars
-    expect(screen.getByText('5 available')).toBeInTheDocument()
-    expect(screen.getByText('Sold out')).toBeInTheDocument()
-    expect(
-      screen.getByRole('progressbar', { name: 'VIP: 5 of 10 seats available' }),
-    ).toBeInTheDocument()
+    // Ticket tiers are compact in the side column.
+    expect(screen.getByRole('heading', { name: 'Ticket tiers' })).toBeInTheDocument()
+    expect(screen.getByText('5/10 available')).toBeInTheDocument()
+    expect(screen.getByText('0/110 available')).toBeInTheDocument()
 
-    expect(screen.getByRole('link', { name: 'Select seats' })).toHaveAttribute(
-      'href',
-      '/events/e1/seats',
-    )
+    // Seat grid is embedded directly — no "Select seats" navigation needed.
+    expect(screen.getByRole('heading', { name: 'Select seats' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Seat GA-1, GA, available' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Select seats' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'All events' })).toHaveAttribute('href', '/events')
   })
 
-  it('hides the seat-selection CTA when no seats are available', async () => {
-    fetchEventMock.mockResolvedValue({
-      ...event,
-      totals: { ...event.totals, available: 0 },
-    })
+  it('hides the seat grid for unpublished events', async () => {
+    fetchEventMock.mockResolvedValue({ ...event, status: 'CANCELLED' })
 
     renderPage()
 
-    expect(await screen.findByText('No seats available right now.')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Select seats' })).not.toBeInTheDocument()
+    expect(await screen.findByText('This event is not available for booking.')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Seat GA-1, GA, available' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows an error state with a retry action', async () => {

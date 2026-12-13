@@ -134,7 +134,7 @@ export interface paths {
         };
         /**
          * Get booking
-         * @description Booking with seat snapshots and payment attempts. No ownership check (no auth in this system).
+         * @description Booking with seat snapshots and payment attempts. Requires X-User-ID matching the booking owner (no auth in this system); another user's booking returns 404.
          */
         get: operations["getBookingById"];
         put?: never;
@@ -156,7 +156,7 @@ export interface paths {
         put?: never;
         /**
          * Pay for booking (simulated)
-         * @description Simulated gateway: card_last_four "0000" declines (booking FAILED, seats released); any other value succeeds (booking CONFIRMED, seats SOLD). Paying a settled or expired booking returns 409.
+         * @description Simulated gateway: card_last_four "0000" declines (booking FAILED, seats released); any other value succeeds (booking CONFIRMED, seats SOLD). Requires X-User-ID matching the booking owner; another user's booking returns 404. Paying a settled or expired booking returns 409.
          */
         post: operations["payBooking"];
         delete?: never;
@@ -617,7 +617,10 @@ export interface operations {
     getBookingById: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Mock user id (there is no auth in this system); must match the booking owner */
+                "X-User-ID": string;
+            };
             path: {
                 /** @description Booking UUID */
                 id: string;
@@ -643,7 +646,10 @@ export interface operations {
     payBooking: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description Mock user id (there is no auth in this system); must match the booking owner */
+                "X-User-ID": string;
+            };
             path: {
                 /** @description Booking UUID */
                 id: string;

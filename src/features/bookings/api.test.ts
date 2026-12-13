@@ -70,8 +70,10 @@ describe('bookings api', () => {
 
     await expect(fetchBooking('b1')).resolves.toEqual(booking)
     expect(getMock).toHaveBeenCalledWith('/bookings/{id}', {
-      params: { path: { id: 'b1' } },
-      headers: { 'X-User-ID': 'user-123' },
+      params: {
+        path: { id: 'b1' },
+        header: { 'X-User-ID': 'user-123' },
+      },
     })
   })
 
@@ -108,8 +110,10 @@ describe('bookings api', () => {
     await payBooking('b1', '4242')
 
     expect(postMock).toHaveBeenCalledWith('/bookings/{id}/pay', {
-      params: { path: { id: 'b1' } },
-      headers: { 'X-User-ID': 'user-123' },
+      params: {
+        path: { id: 'b1' },
+        header: { 'X-User-ID': 'user-123' },
+      },
       body: { card_last_four: '4242' },
     })
   })

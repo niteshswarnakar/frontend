@@ -35,7 +35,7 @@ import type { Booking } from '@/types'
 const SEAT_POLL_INTERVAL_MS = 15_000
 const BOOKING_POLL_TICK_MS = 1_000
 
-export function SeatSelectionPage() {
+export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { eventId } = useParams()
   const seatsQuery = useEventSeats(eventId, { refetchInterval: SEAT_POLL_INTERVAL_MS })
   const errorMessage = useApiError(seatsQuery.error)
@@ -251,13 +251,21 @@ export function SeatSelectionPage() {
 
   const snapshot = seatsQuery.data
   const paidTransactionReference = paidBooking?.payments[0]?.transaction_reference
+  const seatDescription =
+    'Tap an available seat to hold it for 6 minutes; tap again to release it. Tap more seats to add them to the same hold. Availability refreshes every 15 seconds.'
 
   return (
     <div>
-      <PageHeader
-        title="Select seats"
-        description="Tap an available seat to hold it for 6 minutes; tap again to release it. Tap more seats to add them to the same hold. Availability refreshes every 15 seconds."
-      />
+      {embedded ? (
+        <div className="mb-5">
+          <h2 id="select-seats-heading" className="text-lg font-semibold text-white">
+            Select seats
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">{seatDescription}</p>
+        </div>
+      ) : (
+        <PageHeader title="Select seats" description={seatDescription} />
+      )}
 
       {seatsQuery.isPending && <LoadingState message="Loading seats…" />}
 

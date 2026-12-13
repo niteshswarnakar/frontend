@@ -1,21 +1,25 @@
 const USER_ID_STORAGE_KEY = 'ticket-booking:user-id'
-const DEFAULT_USER_ID = 'user-1'
+
+let memoryUserId: string | null = null
 
 export function getUserId(): string {
-  const fromEnv = import.meta.env.VITE_USER_ID?.trim()
-  if (fromEnv) return fromEnv
-
   try {
     const stored = window.localStorage.getItem(USER_ID_STORAGE_KEY)
     if (stored) return stored
-    window.localStorage.setItem(USER_ID_STORAGE_KEY, DEFAULT_USER_ID)
-    return DEFAULT_USER_ID
+    const generated = crypto.randomUUID()
+    memoryUserId = generated
+    try {
+      window.localStorage.setItem(USER_ID_STORAGE_KEY, generated)
+    } catch {
+      // Storage unavailable: keep using the in-memory id for this session.
+    }
+    return generated
   } catch {
-    return DEFAULT_USER_ID
+    memoryUserId ??= crypto.randomUUID()
+    return memoryUserId
   }
 }
 
-/** Client-generated key making booking creation retry-safe (server dedupes on it). */
 export function newIdempotencyKey(): string {
   return crypto.randomUUID()
 }

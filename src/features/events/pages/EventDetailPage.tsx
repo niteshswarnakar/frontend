@@ -2,12 +2,12 @@ import { ArrowLeft, CalendarDays, MapPin } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 
 import { Badge } from '@/components/Badge'
-import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
 import { useApiError } from '@/hooks/useApiError'
+import { SeatSelectionPage } from '@/features/seat-selection/pages/SeatSelectionPage'
 import { formatDateTime } from '@/lib/format'
 import { paths } from '@/routes/paths'
 
@@ -100,33 +100,47 @@ export function EventDetailPage() {
 
           <TotalsGrid totals={event.totals} />
 
-          <section aria-labelledby="tiers-heading" className="mt-8">
-            <h2 id="tiers-heading" className="mb-3 text-lg font-semibold text-white">
-              Ticket tiers
-            </h2>
-            {event.ticket_tiers.length === 0 ? (
-              <EmptyState
-                title="No ticket tiers yet"
-                description="Tickets for this event have not been released."
-              />
-            ) : (
-              <TierAvailabilityList tiers={event.ticket_tiers} variant="full" />
-            )}
-          </section>
+          {event.status === 'PUBLISHED' ? (
+            <div className="mt-8 grid items-start gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+              {/* Ticket tiers compact in the side column so the seat grid
+                  gets the main (center) area instead of being pushed down. */}
+              <section
+                aria-labelledby="tiers-heading"
+                className="order-2 rounded-2xl border border-slate-800 bg-slate-900/60 p-4 lg:order-1 lg:sticky lg:top-20"
+              >
+                <h2 id="tiers-heading" className="mb-3 text-base font-semibold text-white">
+                  Ticket tiers
+                </h2>
+                <TierAvailabilityList tiers={event.ticket_tiers} variant="compact" />
+              </section>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            {event.totals.available > 0 && event.status === 'PUBLISHED' ? (
-              <Link to={paths.seatSelection(event.id)}>
-                <Button size="lg">Select seats</Button>
-              </Link>
-            ) : (
-              <p className="text-sm text-slate-500" role="status">
-                {event.status !== 'PUBLISHED'
-                  ? 'This event is not available for booking.'
-                  : 'No seats available right now.'}
+              <section
+                aria-labelledby="select-seats-heading"
+                className="order-1 min-w-0 lg:order-2"
+              >
+                <SeatSelectionPage embedded />
+              </section>
+            </div>
+          ) : (
+            <>
+              <section aria-labelledby="tiers-heading" className="mt-8">
+                <h2 id="tiers-heading" className="mb-3 text-lg font-semibold text-white">
+                  Ticket tiers
+                </h2>
+                {event.ticket_tiers.length === 0 ? (
+                  <EmptyState
+                    title="No ticket tiers yet"
+                    description="Tickets for this event have not been released."
+                  />
+                ) : (
+                  <TierAvailabilityList tiers={event.ticket_tiers} variant="full" />
+                )}
+              </section>
+              <p className="mt-8 text-sm text-slate-500" role="status">
+                This event is not available for booking.
               </p>
-            )}
-          </div>
+            </>
+          )}
         </>
       )}
     </div>
