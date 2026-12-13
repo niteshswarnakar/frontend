@@ -7,6 +7,7 @@ import { Button } from '@/components/Button'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
+import { removeSeatFromBooking } from '@/features/bookings/api'
 import {
   useAddBookingSeat,
   useBooking,
@@ -23,8 +24,9 @@ import {
 } from '@/features/bookings/storage'
 import { useApiError } from '@/hooks/useApiError'
 import { useNow } from '@/hooks/useNow'
+import { env } from '@/config/env'
 import { formatRemaining, formatUsd } from '@/lib/format'
-import { newIdempotencyKey } from '@/lib/user'
+import { getUserId, newIdempotencyKey } from '@/lib/user'
 
 import { BookingSummary } from '../components/BookingSummary'
 import { SeatMap } from '../components/SeatMap'
@@ -58,6 +60,11 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
   // Idempotency key for the in-flight create tap: reused only to retry the
   // same tap, replaced for a different seat or after success.
   const pendingCreateRef = useRef<{ seatId: string; key: string } | null>(null)
+  // Latest active hold for leave-release handlers (unmount/pagehide read
+  // refs so they always see fresh state without re-subscribing).
+  const activeBookingRef = useRef<Booking | null>(null)
+  const mountedRef = useRef(false)
+  const releasingRef = useRef(false)
 
   const bookingQuery = useBooking(activeBookingId ?? undefined)
   const createBooking = useCreateBooking()
@@ -104,6 +111,10 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
   const now = useNow(BOOKING_POLL_TICK_MS, Boolean(rawBooking))
   const holdExpiredLocal = Boolean(rawBooking && !Number.isNaN(expiresAtMs) && expiresAtMs <= now)
   const activeBooking = restoreInactive || holdExpiredLocal ? null : rawBooking
+
+  useEffect(() => {
+    activeBookingRef.current = activeBooking
+  })
 
   const mySeatIds = useMemo(
     () => new Set((activeBooking?.seats ?? []).map((seat) => seat.seat_id)),
@@ -170,6 +181,63 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
     clearStoredActiveBooking()
     refetchSeats()
   }, [inactiveBookingId, expiredBookingId, refetchSeats])
+
+  /**
+   * Best-effort release when the user leaves with a live hold instead of
+   * waiting for the 6-minute expiry: deletes every held seat (the last
+   * delete removes the booking server-side). Direct API calls, not the
+   * mutation hooks, so they survive unmount. Expiry remains the backstop
+   * if a delete fails (e.g. CORS preflight failing during unload).
+   */
+  const releaseBookingOnLeave = useCallback(async (booking: Booking) => {
+    if (releasingRef.current) return
+    releasingRef.current = true
+    try {
+      for (const seat of booking.seats) {
+        await removeSeatFromBooking(booking.id, seat.seat_id)
+      }
+    } catch {
+      // Best effort only — the server expiry worker releases the hold.
+    }
+  }, [])
+
+  // SPA navigation away (back button, nav link): release on unmount. The
+  // microtask defer distinguishes a real unmount from React StrictMode's
+  // simulated unmount/remount, which re-runs effects synchronously first.
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      const booking = activeBookingRef.current
+      if (!booking) return
+      queueMicrotask(() => {
+        if (!mountedRef.current) void releaseBookingOnLeave(booking)
+      })
+    }
+  }, [releaseBookingOnLeave])
+
+  // Tab close / browser quit / reload: `pagehide` fires as the document
+  // unloads. Parallel keepalive DELETEs (custom X-User-ID header) are the
+  // best available effort — sendBeacon cannot send DELETE.
+  useEffect(() => {
+    const onPageHide = () => {
+      const booking = activeBookingRef.current
+      if (!booking || releasingRef.current) return
+      releasingRef.current = true
+      const headers = { 'X-User-ID': getUserId() }
+      void Promise.allSettled(
+        booking.seats.map((seat) =>
+          fetch(`${env.apiBaseUrl}/bookings/${booking.id}/seats/${seat.seat_id}`, {
+            method: 'DELETE',
+            headers,
+            keepalive: true,
+          }),
+        ),
+      )
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
+  }, [])
 
   const handleToggleSeat = (seatId: string) => {
     if (!eventId || pendingSeatId || isRestoring) return
@@ -243,6 +311,36 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
         onError: handleRequestError,
       },
     )
+  }
+
+  /**
+   * Explicit release: deletes every held seat one by one (the last delete
+   * removes the booking server-side) instead of waiting for expiry.
+   * Sequential deletes keep each response's booking state authoritative.
+   */
+  const handleReleaseSeats = async () => {
+    const booking = activeBooking
+    if (!booking || booking.seats.length === 0 || removeBookingSeat.isPending) return
+    setNotice(null)
+    releasingRef.current = true
+    try {
+      let result = booking
+      for (const seat of booking.seats) {
+        setPendingSeatId(seat.seat_id)
+        result = await removeBookingSeat.mutateAsync({
+          bookingId: booking.id,
+          seatId: seat.seat_id,
+        })
+      }
+      applyBookingResponse(result)
+      setNotice('Your seats were released.')
+    } catch (error) {
+      handleRequestError(error)
+    } finally {
+      releasingRef.current = false
+      setPendingSeatId(null)
+      refetchSeats()
+    }
   }
 
   if (!eventId) {
@@ -342,6 +440,8 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
               countdown={countdown}
               onPay={handlePay}
               isPaying={payBooking.isPending}
+              onRelease={() => void handleReleaseSeats()}
+              isReleasing={removeBookingSeat.isPending}
             />
           )}
         </div>

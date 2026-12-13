@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { StrictMode } from 'react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,6 +16,8 @@ const useBookingMock = vi.hoisted(() => vi.fn())
 const createMutateMock = vi.hoisted(() => vi.fn())
 const addSeatMutateMock = vi.hoisted(() => vi.fn())
 const removeSeatMutateMock = vi.hoisted(() => vi.fn())
+const removeSeatMutateAsyncMock = vi.hoisted(() => vi.fn())
+const removeSeatDirectMock = vi.hoisted(() => vi.fn())
 const payMutateMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../hooks', () => ({
@@ -25,8 +28,17 @@ vi.mock('@/features/bookings/hooks', () => ({
   useBooking: useBookingMock,
   useCreateBooking: () => ({ mutate: createMutateMock, isPending: false, error: null }),
   useAddBookingSeat: () => ({ mutate: addSeatMutateMock, isPending: false, error: null }),
-  useRemoveBookingSeat: () => ({ mutate: removeSeatMutateMock, isPending: false, error: null }),
+  useRemoveBookingSeat: () => ({
+    mutate: removeSeatMutateMock,
+    mutateAsync: removeSeatMutateAsyncMock,
+    isPending: false,
+    error: null,
+  }),
   usePayBooking: () => ({ mutate: payMutateMock, isPending: false, error: null }),
+}))
+
+vi.mock('@/features/bookings/api', () => ({
+  removeSeatFromBooking: removeSeatDirectMock,
 }))
 
 const snapshot: EventSeatsSnapshot = {
@@ -107,6 +119,8 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     createMutateMock.mockReset()
     addSeatMutateMock.mockReset()
     removeSeatMutateMock.mockReset()
+    removeSeatMutateAsyncMock.mockReset()
+    removeSeatDirectMock.mockReset()
     payMutateMock.mockReset()
     refetchMock.mockReset()
     useEventSeatsMock.mockReturnValue({
@@ -219,6 +233,38 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     expect(keys[1]).toBe(keys[0])
   })
 
+  it('Release seats deletes every held seat and clears the hold', async () => {
+    const user = userEvent.setup()
+    useBookingMock.mockReturnValue({
+      data: makeBooking({ seats: [ga1Snapshot, ga2Snapshot], total_amount_dollar: 20 }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    seedActiveBooking()
+    removeSeatMutateAsyncMock
+      .mockResolvedValueOnce(makeBooking({ seats: [ga2Snapshot], total_amount_dollar: 10 }))
+      .mockResolvedValueOnce(makeBooking({ seats: [], total_amount_dollar: 0 }))
+
+    renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Release seats' }))
+
+    expect(removeSeatMutateAsyncMock).toHaveBeenCalledTimes(2)
+    expect(removeSeatMutateAsyncMock).toHaveBeenNthCalledWith(1, {
+      bookingId: 'b1',
+      seatId: 's-ga-1',
+    })
+    expect(removeSeatMutateAsyncMock).toHaveBeenNthCalledWith(2, {
+      bookingId: 'b1',
+      seatId: 's-ga-2',
+    })
+    expect(screen.getByText('Your seats were released.')).toBeInTheDocument()
+    expect(screen.getByText('Tap an available seat to hold it for 6 minutes.')).toBeInTheDocument()
+    expect(storedActiveBooking()).toBeNull()
+  })
+
   it('does not call the API for sold seats', async () => {
     const user = userEvent.setup()
     renderPage()
@@ -297,6 +343,87 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     expect(screen.getByText(/Payment failed/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Seat GA-1, GA, available' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Pay \$10/ })).not.toBeInTheDocument()
+  })
+
+  it('releases held seats when the page is left (unmount)', async () => {
+    useBookingMock.mockReturnValue({
+      data: makeBooking({ seats: [ga1Snapshot, ga2Snapshot], total_amount_dollar: 20 }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    seedActiveBooking()
+    removeSeatDirectMock.mockResolvedValue(makeBooking({ seats: [] }))
+
+    const { unmount } = renderPage()
+    expect(screen.getByText('2 seat(s)')).toBeInTheDocument()
+
+    unmount()
+
+    await waitFor(() => expect(removeSeatDirectMock).toHaveBeenCalledTimes(2))
+    expect(removeSeatDirectMock).toHaveBeenNthCalledWith(1, 'b1', 's-ga-1')
+    expect(removeSeatDirectMock).toHaveBeenNthCalledWith(2, 'b1', 's-ga-2')
+  })
+
+  it('releases held seats via keepalive DELETEs on pagehide (tab close/quit)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    useBookingMock.mockReturnValue({
+      data: makeBooking({ seats: [ga1Snapshot, ga2Snapshot], total_amount_dollar: 20 }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    seedActiveBooking()
+
+    try {
+      renderPage()
+      expect(screen.getByText('2 seat(s)')).toBeInTheDocument()
+
+      fireEvent(window, new Event('pagehide'))
+
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      const urls = fetchMock.mock.calls.map((call) => String(call[0]))
+      expect(urls[0]).toContain('/bookings/b1/seats/s-ga-1')
+      expect(urls[1]).toContain('/bookings/b1/seats/s-ga-2')
+      for (const call of fetchMock.mock.calls) {
+        const init = call[1] as RequestInit
+        expect(init.method).toBe('DELETE')
+        expect(init.keepalive).toBe(true)
+        expect((init.headers as Record<string, string>)['X-User-ID']).toEqual(expect.any(String))
+      }
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('does not release on StrictMode simulated remount', async () => {
+    useBookingMock.mockReturnValue({
+      data: makeBooking(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    seedActiveBooking()
+    removeSeatDirectMock.mockResolvedValue(makeBooking({ seats: [] }))
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/events/e1/seats']}>
+          <Routes>
+            <Route path="/events/:eventId/seats" element={<SeatSelectionPage />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    )
+
+    expect(screen.getByText('1 seat(s)')).toBeInTheDocument()
+    // Give the deferred unmount microtask a chance to (not) fire.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(removeSeatDirectMock).not.toHaveBeenCalled()
   })
 
   it('restores a saved pending hold on load (my seats + countdown)', () => {

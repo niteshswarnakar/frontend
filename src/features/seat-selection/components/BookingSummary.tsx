@@ -13,9 +13,19 @@ interface BookingSummaryProps {
   countdown: string | null
   onPay: (cardLastFour: string) => void
   isPaying: boolean
+  /** Releases every held seat now (instead of waiting for the hold to expire). */
+  onRelease: () => void
+  isReleasing: boolean
 }
 
-export function BookingSummary({ booking, countdown, onPay, isPaying }: BookingSummaryProps) {
+export function BookingSummary({
+  booking,
+  countdown,
+  onPay,
+  isPaying,
+  onRelease,
+  isReleasing,
+}: BookingSummaryProps) {
   const seats = booking?.seats ?? []
   const total = booking?.total_amount_dollar ?? 0
   const canPay = seats.length > 0
@@ -54,11 +64,21 @@ export function BookingSummary({ booking, countdown, onPay, isPaying }: BookingS
             <Button
               className="w-full"
               loading={isPaying}
-              disabled={!canPay}
+              disabled={!canPay || isReleasing}
               onClick={() => onPay('4242')}
             >
               <CreditCard className="h-4 w-4" aria-hidden="true" />
               {isPaying ? 'Processing…' : `Pay ${formatUsd(total)}`}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="w-full"
+              loading={isReleasing}
+              disabled={isPaying}
+              onClick={onRelease}
+            >
+              {isReleasing ? 'Releasing…' : 'Release seats'}
             </Button>
             <p className="text-center text-xs text-slate-500">
               Simulated payment — no card details required.
