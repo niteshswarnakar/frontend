@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -9,6 +9,7 @@ import { BookingDetailPage } from './BookingDetailPage'
 
 const useBookingMock = vi.hoisted(() => vi.fn())
 const payMutateMock = vi.hoisted(() => vi.fn())
+const generateTicketPdfMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../hooks', () => ({
   useBooking: useBookingMock,
@@ -17,6 +18,28 @@ vi.mock('../hooks', () => ({
     isPending: false,
     error: null,
   }),
+}))
+
+vi.mock('@/features/events/hooks', () => ({
+  useEvent: () => ({
+    data: {
+      id: 'e1',
+      name: 'Neon Nights',
+      venue: 'City Arena',
+      starts_at: '2026-07-01T20:00:00Z',
+      status: 'PUBLISHED',
+      ticket_tiers: [],
+      totals: { total: 0, available: 0, reserved: 0, sold: 0, unavailable: 0 },
+    },
+    isPending: false,
+    isError: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
+}))
+
+vi.mock('../lib/ticketPdf', () => ({
+  generateTicketPdf: generateTicketPdfMock,
 }))
 
 function makeBooking(overrides: Partial<Booking> = {}): Booking {
@@ -51,6 +74,7 @@ describe('BookingDetailPage', () => {
   beforeEach(() => {
     useBookingMock.mockReset()
     payMutateMock.mockReset()
+    generateTicketPdfMock.mockReset()
   })
 
   it('shows seat snapshots, total and hold countdown while pending payment', () => {
@@ -102,7 +126,8 @@ describe('BookingDetailPage', () => {
     )
   })
 
-  it('confirmed booking shows success and no pay form', () => {
+  it('confirmed booking shows the ticket with PDF download and no pay form', async () => {
+    const user = userEvent.setup()
     useBookingMock.mockReturnValue({
       data: makeBooking({
         status: 'CONFIRMED',
@@ -119,8 +144,18 @@ describe('BookingDetailPage', () => {
     renderPage()
 
     expect(screen.getByText(/Payment confirmed/)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your ticket' })).toBeInTheDocument()
+    expect(screen.getByText('Neon Nights')).toBeInTheDocument()
     expect(screen.getByText('Succeeded')).toBeInTheDocument()
     expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Download ticket/ }))
+    await waitFor(() =>
+      expect(generateTicketPdfMock).toHaveBeenCalledWith(
+        expect.objectContaining({ booking_reference: 'BK-TEST123' }),
+        expect.objectContaining({ name: 'Neon Nights' }),
+      ),
+    )
   })
 
   it('failed booking (declined card) explains the release and links back to seat selection', () => {

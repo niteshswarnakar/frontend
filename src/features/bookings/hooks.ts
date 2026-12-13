@@ -1,5 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { ApiError } from '@/api/errors'
 import { seatSelectionKeys } from '@/features/seat-selection/keys'
 
 import {
@@ -26,17 +28,46 @@ function cacheBooking(queryClient: QueryClient, booking: Booking) {
   void queryClient.invalidateQueries({ queryKey: seatSelectionKeys.all })
 }
 
-export function useBooking(bookingId: string | undefined) {
-  return useQuery({
-    queryKey: bookingKeys.detail(bookingId ?? ''),
-    queryFn: () => {
-      if (!bookingId) return Promise.reject(new Error('Booking id is required'))
-      return fetchBooking(bookingId)
-    },
+function bookingQueryOptions(bookingId: string) {
+  return {
+    queryKey: bookingKeys.detail(bookingId),
+    queryFn: () => fetchBooking(bookingId),
     enabled: Boolean(bookingId),
-    refetchInterval: (query) =>
+    refetchInterval: (query: { state: { data?: Booking } }) =>
       query.state.data?.status === 'PENDING_PAYMENT' ? PENDING_BOOKING_POLL_MS : false,
+  }
+}
+
+export function useBooking(bookingId: string | undefined) {
+  return useQuery(bookingQueryOptions(bookingId ?? ''))
+}
+
+export function useBookings(bookingIds: readonly string[]) {
+  return useQueries({
+    queries: bookingIds.map((bookingId) => bookingQueryOptions(bookingId)),
   })
+}
+
+export function isMissingBookingError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
+}
+
+export function usePruneMissingBookings(
+  bookingIds: readonly string[],
+  queries: readonly { error: unknown }[],
+): ReadonlySet<string> {
+  const missingIds = new Set<string>()
+  bookingIds.forEach((bookingId, index) => {
+    if (isMissingBookingError(queries[index]?.error)) missingIds.add(bookingId)
+  })
+
+  const missingKey = [...missingIds].sort().join(',')
+  useEffect(() => {
+    if (!missingKey) return
+    missingKey.split(',').forEach((bookingId) => forgetBookingId(bookingId))
+  }, [missingKey])
+
+  return missingIds
 }
 
 export function useCreateBooking() {

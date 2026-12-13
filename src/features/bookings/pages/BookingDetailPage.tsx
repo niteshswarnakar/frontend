@@ -9,11 +9,13 @@ import { Input } from '@/components/Input'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
 import { useApiError } from '@/hooks/useApiError'
+import { useEvent } from '@/features/events/hooks'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatRemaining, formatUsd } from '@/lib/format'
 import { paths } from '@/routes/paths'
 
 import { BookingStatusBadge } from '../components/BookingStatusBadge'
+import { BookingTicket } from '../components/BookingTicket'
 import { useBooking, usePayBooking } from '../hooks'
 
 import type { Booking, PaymentStatus } from '@/types'
@@ -77,6 +79,7 @@ function PaymentHistory({ booking }: { booking: Booking }) {
 export function BookingDetailPage() {
   const { bookingId } = useParams()
   const bookingQuery = useBooking(bookingId)
+  const eventQuery = useEvent(bookingQuery.data?.event_id)
   const payMutation = usePayBooking()
   const errorMessage = useApiError(bookingQuery.error)
   const payErrorMessage = useApiError(payMutation.error)
@@ -191,31 +194,49 @@ export function BookingDetailPage() {
             </div>
           )}
 
-          <section aria-labelledby="booking-seats-heading">
-            <h2 id="booking-seats-heading" className="mb-3 text-lg font-semibold text-white">
-              Your seats
-            </h2>
-            <ul className="space-y-2">
-              {booking.seats.map((seat) => (
-                <li
-                  key={seat.seat_id}
-                  className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3 text-sm"
-                >
-                  <span className="font-medium text-slate-200">
-                    {seat.label}
-                    <span className="ml-2 text-slate-500">{seat.tier.toUpperCase()}</span>
-                  </span>
-                  <span className="text-slate-400">{formatUsd(seat.price_dollar)}</span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
-              <span className="text-sm text-slate-400">{booking.seats.length} seat(s)</span>
-              <span className="text-xl font-bold text-white">
-                {formatUsd(booking.total_amount_dollar)}
-              </span>
-            </div>
-          </section>
+          {booking.status === 'CONFIRMED' ? (
+            <section aria-labelledby="ticket-heading">
+              <h2 id="ticket-heading" className="mb-3 text-lg font-semibold text-white">
+                Your ticket
+              </h2>
+              <BookingTicket
+                booking={booking}
+                event={eventQuery.data ?? null}
+                onDownload={() => {
+                  // Lazy-load jsPDF so it stays out of the main bundle.
+                  void import('../lib/ticketPdf').then(({ generateTicketPdf }) =>
+                    generateTicketPdf(booking, eventQuery.data ?? null),
+                  )
+                }}
+              />
+            </section>
+          ) : (
+            <section aria-labelledby="booking-seats-heading">
+              <h2 id="booking-seats-heading" className="mb-3 text-lg font-semibold text-white">
+                Your seats
+              </h2>
+              <ul className="space-y-2">
+                {booking.seats.map((seat) => (
+                  <li
+                    key={seat.seat_id}
+                    className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 px-4 py-3 text-sm"
+                  >
+                    <span className="font-medium text-slate-200">
+                      {seat.label}
+                      <span className="ml-2 text-slate-500">{seat.tier.toUpperCase()}</span>
+                    </span>
+                    <span className="text-slate-400">{formatUsd(seat.price_dollar)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-4 flex items-center justify-between border-t border-slate-800 pt-3">
+                <span className="text-sm text-slate-400">{booking.seats.length} seat(s)</span>
+                <span className="text-xl font-bold text-white">
+                  {formatUsd(booking.total_amount_dollar)}
+                </span>
+              </div>
+            </section>
+          )}
 
           <PaymentHistory booking={booking} />
 

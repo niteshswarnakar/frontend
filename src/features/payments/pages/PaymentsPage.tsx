@@ -1,19 +1,18 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { toErrorMessage } from '@/api/errors'
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
-import { ErrorState } from '@/components/ErrorState'
-import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
-import { useApiError } from '@/hooks/useApiError'
+import { useBookings, usePruneMissingBookings } from '@/features/bookings/hooks'
 import { listLocalBookingIds } from '@/features/bookings/storage'
-import { useBooking } from '@/features/bookings/hooks'
 import { formatUsd } from '@/lib/format'
 import { paths } from '@/routes/paths'
 
-import type { PaymentStatus } from '@/types'
+import type { Booking, PaymentStatus } from '@/types'
+import type { UseQueryResult } from '@tanstack/react-query'
 
 const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   INITIATED: 'Initiated',
@@ -21,28 +20,7 @@ const PAYMENT_STATUS_LABELS: Record<PaymentStatus, string> = {
   FAILED: 'Failed',
 }
 
-function BookingPayments({ bookingId }: { bookingId: string }) {
-  const bookingQuery = useBooking(bookingId)
-  const errorMessage = useApiError(bookingQuery.error)
-
-  if (bookingQuery.isPending) {
-    return <LoadingState message="Loading payments…" />
-  }
-
-  if (bookingQuery.isError && errorMessage) {
-    return (
-      <ErrorState
-        message={errorMessage}
-        onRetry={() => {
-          void bookingQuery.refetch()
-        }}
-      />
-    )
-  }
-
-  const booking = bookingQuery.data
-  if (!booking || booking.payments.length === 0) return null
-
+function PaymentRows({ booking }: { booking: Booking }) {
   return (
     <>
       {booking.payments.map((payment) => (
@@ -79,9 +57,52 @@ function BookingPayments({ bookingId }: { bookingId: string }) {
   )
 }
 
+function BookingPaymentsQueryRow({ query }: { query: UseQueryResult<Booking> }) {
+  if (query.isPending) {
+    return (
+      <li className="rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-3 text-sm text-slate-400">
+        Loading payments…
+      </li>
+    )
+  }
+
+  if (query.isError) {
+    // 404s are filtered out by the parent (pruned dead IDs).
+    return (
+      <li className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 px-4 py-3">
+        <span role="alert" className="text-sm text-rose-300">
+          {toErrorMessage(query.error)}
+        </span>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            void query.refetch()
+          }}
+        >
+          Try again
+        </Button>
+      </li>
+    )
+  }
+
+  if (!query.data) return null
+  return <PaymentRows booking={query.data} />
+}
+
 export function PaymentsPage() {
   // Payments live on bookings; there is no payments list endpoint.
   const [bookingIds] = useState(listLocalBookingIds)
+  const queries = useBookings(bookingIds)
+  const missingIds = usePruneMissingBookings(bookingIds, queries)
+
+  const isLoading = queries.some((query) => query.isPending)
+  const paymentCount = queries.reduce((sum, query) => sum + (query.data?.payments.length ?? 0), 0)
+  const visibleErrorCount = queries.filter(
+    (query, index) => query.isError && !missingIds.has(bookingIds[index] ?? ''),
+  ).length
+  const showEmpty =
+    bookingIds.length === 0 || (!isLoading && paymentCount === 0 && visibleErrorCount === 0)
 
   return (
     <div>
@@ -90,7 +111,7 @@ export function PaymentsPage() {
         description="Review payment attempts for your bookings (simulated gateway)."
       />
 
-      {bookingIds.length === 0 ? (
+      {showEmpty ? (
         <EmptyState
           title="No payments yet"
           description="Once you pay for a booking in this browser, its payment attempts will appear here."
@@ -102,9 +123,11 @@ export function PaymentsPage() {
         />
       ) : (
         <ul className="space-y-3">
-          {bookingIds.map((bookingId) => (
-            <BookingPayments key={bookingId} bookingId={bookingId} />
-          ))}
+          {bookingIds.map((bookingId, index) => {
+            if (missingIds.has(bookingId)) return null
+            const query = queries[index]
+            return query ? <BookingPaymentsQueryRow key={bookingId} query={query} /> : null
+          })}
         </ul>
       )}
     </div>
