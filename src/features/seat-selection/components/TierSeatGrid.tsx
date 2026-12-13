@@ -9,6 +9,8 @@ interface TierSeatGridProps {
   tier: EventTierDetail
   seats: Seat[]
   selectedIds: ReadonlySet<string>
+  /** Seat whose tap request is in flight (rendered disabled). */
+  pendingSeatId?: string | null
   onToggle: (seatId: string) => void
   className?: string
 }
@@ -18,7 +20,14 @@ interface TierSeatGridProps {
  * Seats arrive pre-grouped (see `groupSeatsByTier`); this component owns
  * the tier header (price + availability) and the responsive grid layout.
  */
-export function TierSeatGrid({ tier, seats, selectedIds, onToggle, className }: TierSeatGridProps) {
+export function TierSeatGrid({
+  tier,
+  seats,
+  selectedIds,
+  pendingSeatId,
+  onToggle,
+  className,
+}: TierSeatGridProps) {
   const { available, total } = tier.availability
   const soldOut = total > 0 && available === 0
 
@@ -44,6 +53,7 @@ export function TierSeatGrid({ tier, seats, selectedIds, onToggle, className }: 
               seat={seat}
               tierDisplayName={tier.display_name}
               selected={selectedIds.has(seat.id)}
+              disabled={seat.id === pendingSeatId}
               onToggle={onToggle}
             />
           ))}

@@ -3,10 +3,10 @@ import { cn } from '@/lib/cn'
 const legend: { label: string; swatch: string }[] = [
   { label: 'Available', swatch: 'border-slate-600 bg-slate-800' },
   {
-    label: 'Selected',
-    swatch: 'border-transparent bg-gradient-to-br from-cyan-400 to-indigo-500',
+    label: 'Reserved by you',
+    swatch: 'border-amber-300 bg-amber-400',
   },
-  { label: 'Reserved', swatch: 'border-amber-500/50 bg-amber-500/15' },
+  { label: 'Reserved (others)', swatch: 'border-amber-500/50 bg-amber-500/15' },
   { label: 'Sold', swatch: 'border-rose-500/50 bg-rose-500/15' },
   { label: 'Unavailable', swatch: 'border-slate-800 bg-slate-900' },
 ]

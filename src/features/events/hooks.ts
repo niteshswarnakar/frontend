@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { fetchEvent, fetchEvents } from './api'
+import { createEvent, fetchEvent, fetchEvents } from './api'
 import { eventKeys } from './keys'
 
 export function useEvents() {
@@ -18,5 +18,16 @@ export function useEvent(eventId: string | undefined) {
       return fetchEvent(eventId)
     },
     enabled: Boolean(eventId),
+  })
+}
+
+export function useCreateEvent() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: createEvent,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: eventKeys.list() })
+    },
   })
 }

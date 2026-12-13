@@ -12,6 +12,8 @@ interface SeatMapProps {
   tiers: EventTierDetail[]
   seats: Seat[]
   selectedIds: string[]
+  /** Seat whose tap request is in flight (rendered disabled). */
+  pendingSeatId?: string | null
   onToggle: (id: string) => void
   className?: string
 }
@@ -20,7 +22,14 @@ interface SeatMapProps {
  * Full seat map: one {@link TierSeatGrid} per tier (in tier order), plus legend.
  * Tiers with no seats still render, with an empty-state note.
  */
-export function SeatMap({ tiers, seats, selectedIds, onToggle, className }: SeatMapProps) {
+export function SeatMap({
+  tiers,
+  seats,
+  selectedIds,
+  pendingSeatId,
+  onToggle,
+  className,
+}: SeatMapProps) {
   const seatsByTier = useMemo(() => groupSeatsByTier(seats), [seats])
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
 
@@ -32,6 +41,7 @@ export function SeatMap({ tiers, seats, selectedIds, onToggle, className }: Seat
           tier={tier}
           seats={seatsByTier.get(tier.name) ?? []}
           selectedIds={selectedSet}
+          pendingSeatId={pendingSeatId}
           onToggle={onToggle}
         />
       ))}

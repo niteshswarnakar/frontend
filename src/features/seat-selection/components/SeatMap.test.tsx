@@ -50,7 +50,7 @@ describe('SeatMap', () => {
     expect(screen.getByText('2/3 available')).toBeInTheDocument()
   })
 
-  it('disables non-available seats and marks selected seats with aria-pressed', () => {
+  it('disables non-available seats and highlights locally reserved seats', () => {
     render(
       <SeatMap
         tiers={[vipTier, gaTier]}
@@ -63,11 +63,44 @@ describe('SeatMap', () => {
     expect(screen.getByRole('button', { name: 'Seat VIP-2, VIP, sold' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Seat GA-3, GA, reserved' })).toBeDisabled()
 
-    const selected = screen.getByRole('button', { name: 'Seat GA-1, GA, available, selected' })
-    expect(selected).toHaveAttribute('aria-pressed', 'true')
+    // Tapped seat = "reserved by you" (solid amber highlight), still pressable to release.
+    const reservedByYou = screen.getByRole('button', { name: 'Seat GA-1, GA, reserved by you' })
+    expect(reservedByYou).toHaveAttribute('aria-pressed', 'true')
+    expect(reservedByYou).toBeEnabled()
+    expect(reservedByYou.className).toContain('bg-amber-400')
 
     const unselected = screen.getByRole('button', { name: 'Seat GA-2, GA, available' })
     expect(unselected).toHaveAttribute('aria-pressed', 'false')
+    expect(unselected.className).not.toContain('bg-amber-400')
+  })
+
+  it('keeps my RESERVED seat tappable so it can be un-tapped', async () => {
+    const onToggle = vi.fn()
+    // After the grid refetches, my held seat reports RESERVED server-side;
+    // being in my booking's seats[] is what makes it mine (and tappable).
+    render(<SeatMap tiers={[gaTier]} seats={seats} selectedIds={['s-ga-3']} onToggle={onToggle} />)
+
+    const mine = screen.getByRole('button', { name: 'Seat GA-3, GA, reserved by you' })
+    expect(mine).toBeEnabled()
+    await userEvent.setup().click(mine)
+    expect(onToggle).toHaveBeenCalledWith('s-ga-3')
+  })
+
+  it('disables the seat whose tap request is in flight', () => {
+    render(
+      <SeatMap
+        tiers={[gaTier]}
+        seats={seats}
+        selectedIds={[]}
+        pendingSeatId="s-ga-1"
+        onToggle={vi.fn()}
+      />,
+    )
+
+    const pending = screen.getByRole('button', { name: 'Seat GA-1, GA, available' })
+    expect(pending).toBeDisabled()
+    expect(pending).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Seat GA-2, GA, available' })).toBeEnabled()
   })
 
   it('calls onToggle only for available seats', async () => {

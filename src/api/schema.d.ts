@@ -105,6 +105,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold seats (start booking)
+         * @description Creates a PENDING_PAYMENT booking that expires in 6 minutes and reserves the seats. Replaying the same Idempotency-Key for the same user returns the original booking instead of creating a second hold. Payment is a separate step (POST /bookings/{id}/pay).
+         */
+        post: operations["createBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get booking
+         * @description Booking with seat snapshots and payment attempts. No ownership check (no auth in this system).
+         */
+        get: operations["getBookingById"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay for booking (simulated)
+         * @description Simulated gateway: card_last_four "0000" declines (booking FAILED, seats released); any other value succeeds (booking CONFIRMED, seats SOLD). Paying a settled or expired booking returns 409.
+         */
+        post: operations["payBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/seats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Select a seat into booking (tap)
+         * @description Reserves one more seat into the caller's existing PENDING_PAYMENT booking, sharing its original expires_at. The X-User-ID caller must own the booking. Selecting a seat already in the booking returns it unchanged; a settled or expired booking returns 409.
+         */
+        post: operations["selectBookingSeat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bookings/{id}/seats/{seatId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unselect a seat from booking (un-tap)
+         * @description Releases one seat from the caller's PENDING_PAYMENT booking; other seats stay reserved and expires_at is unchanged. Removing the last seat deletes the booking row. Removing a seat that is not in the booking returns it unchanged. The X-User-ID caller must own the booking.
+         */
+        delete: operations["removeBookingSeat"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -113,6 +213,10 @@ export interface components {
         EventStatus: "PUBLISHED" | "CANCELLED";
         /** @enum {string} */
         SeatStatus: "AVAILABLE" | "RESERVED" | "SOLD" | "UNAVAILABLE";
+        /** @enum {string} */
+        BookingStatus: "PENDING_PAYMENT" | "CONFIRMED" | "FAILED";
+        /** @enum {string} */
+        PaymentStatus: "INITIATED" | "SUCCEEDED" | "FAILED";
         /** @enum {string} */
         TicketTierName: "vip" | "front-row" | "ga";
         ErrorEnvelope: {
@@ -226,6 +330,61 @@ export interface components {
             /** @enum {boolean} */
             error: false;
         };
+        CreateBookingRequest: {
+            /** Format: uuid */
+            event_id: string;
+            seat_ids: string[];
+        };
+        PayBookingRequest: {
+            /**
+             * @description Simulated gateway: "0000" declines, anything else succeeds.
+             * @example 4242
+             */
+            card_last_four: string;
+        };
+        SelectSeatRequest: {
+            /** Format: uuid */
+            seat_id: string;
+        };
+        BookingSeatResponse: {
+            /** Format: uuid */
+            seat_id: string;
+            /** @example VIP-3 */
+            label: string;
+            tier: components["schemas"]["TicketTierName"];
+            /** Format: int64 */
+            price_dollar: number;
+        };
+        PaymentResponse: {
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["PaymentStatus"];
+            /** Format: int64 */
+            amount_dollar: number;
+            transaction_reference?: string;
+        };
+        BookingResponse: {
+            /** Format: uuid */
+            id: string;
+            /** @example BK-9F3AC21E */
+            booking_reference: string;
+            /** Format: uuid */
+            event_id: string;
+            /** @description Mock user id from the X-User-ID header */
+            user_id: string;
+            status: components["schemas"]["BookingStatus"];
+            /** Format: int64 */
+            total_amount_dollar: number;
+            /** Format: date-time */
+            expires_at: string;
+            seats: components["schemas"]["BookingSeatResponse"][];
+            payments: components["schemas"]["PaymentResponse"][];
+        };
+        BookingEnvelope: {
+            data: components["schemas"]["BookingResponse"];
+            /** @enum {boolean} */
+            error: false;
+        };
     };
     responses: {
         /** @description Invalid request (e.g. malformed UUID) */
@@ -257,6 +416,15 @@ export interface components {
         };
         /** @description Unexpected server error */
         InternalError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorEnvelope"];
+            };
+        };
+        /** @description State conflict (seat unavailable, booking already settled/expired) */
+        Conflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -409,6 +577,165 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createBooking: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Mock user id (there is no auth in this system) */
+                "X-User-ID": string;
+                /** @description Client-generated key making creation retry-safe */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateBookingRequest"];
+            };
+        };
+        responses: {
+            /** @description Booking created (or replayed) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            406: components["responses"]["ValidationError"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getBookingById: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Booking UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Booking detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    payBooking: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Booking UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayBookingRequest"];
+            };
+        };
+        responses: {
+            /** @description Booking after the payment attempt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            406: components["responses"]["ValidationError"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    selectBookingSeat: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Mock user id (there is no auth in this system); must match the booking owner */
+                "X-User-ID": string;
+            };
+            path: {
+                /** @description Booking UUID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectSeatRequest"];
+            };
+        };
+        responses: {
+            /** @description Booking after adding the seat */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            406: components["responses"]["ValidationError"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    removeBookingSeat: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Mock user id (there is no auth in this system); must match the booking owner */
+                "X-User-ID": string;
+            };
+            path: {
+                /** @description Booking UUID */
+                id: string;
+                /** @description Event seat UUID to release */
+                seatId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Booking after removing the seat (booking row deleted if it was the last seat; seats empty — discard the booking id) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };

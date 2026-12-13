@@ -15,6 +15,7 @@ const fetchEventsMock = vi.hoisted(() => vi.fn())
 vi.mock('../api', () => ({
   fetchEvents: fetchEventsMock,
   fetchEvent: vi.fn(),
+  createEvent: vi.fn(),
 }))
 
 const event = {
@@ -83,6 +84,10 @@ describe('EventsPage', () => {
       'href',
       '/events/e1/seats',
     )
+    expect(screen.getByRole('link', { name: /Create event/ })).toHaveAttribute(
+      'href',
+      '/events/new',
+    )
   })
 
   it('shows an error state with a retry action', async () => {
@@ -101,5 +106,9 @@ describe('EventsPage', () => {
     renderPage()
 
     expect(await screen.findByText('No events published yet')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Create the first event' })).toHaveAttribute(
+      'href',
+      '/events/new',
+    )
   })
 })

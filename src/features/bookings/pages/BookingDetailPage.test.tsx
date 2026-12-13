@@ -1,0 +1,162 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Booking } from '@/types'
+
+import { BookingDetailPage } from './BookingDetailPage'
+
+const useBookingMock = vi.hoisted(() => vi.fn())
+const payMutateMock = vi.hoisted(() => vi.fn())
+
+vi.mock('../hooks', () => ({
+  useBooking: useBookingMock,
+  usePayBooking: () => ({
+    mutate: payMutateMock,
+    isPending: false,
+    error: null,
+  }),
+}))
+
+function makeBooking(overrides: Partial<Booking> = {}): Booking {
+  return {
+    id: 'b1',
+    booking_reference: 'BK-TEST123',
+    event_id: 'e1',
+    user_id: 'user-123',
+    status: 'PENDING_PAYMENT',
+    total_amount_dollar: 20,
+    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+    seats: [
+      { seat_id: 's1', label: 'GA-1', tier: 'ga', price_dollar: 10 },
+      { seat_id: 's2', label: 'GA-2', tier: 'ga', price_dollar: 10 },
+    ],
+    payments: [],
+    ...overrides,
+  }
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={['/bookings/b1']}>
+      <Routes>
+        <Route path="/bookings/:bookingId" element={<BookingDetailPage />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('BookingDetailPage', () => {
+  beforeEach(() => {
+    useBookingMock.mockReset()
+    payMutateMock.mockReset()
+  })
+
+  it('shows seat snapshots, total and hold countdown while pending payment', () => {
+    useBookingMock.mockReturnValue({
+      data: makeBooking(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    expect(screen.getByText('Booking BK-TEST123')).toBeInTheDocument()
+    expect(screen.getByText('Pending payment')).toBeInTheDocument()
+    expect(screen.getByText('GA-1')).toBeInTheDocument()
+    expect(screen.getByText('GA-2')).toBeInTheDocument()
+    expect(screen.getByText('$20')).toBeInTheDocument()
+    expect(screen.getByText(/Seats held for \d+:\d{2}/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Card last 4 digits')).toBeInTheDocument()
+  })
+
+  it('pay requires exactly 4 digits, then submits card_last_four', async () => {
+    const user = userEvent.setup()
+    useBookingMock.mockReturnValue({
+      data: makeBooking(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    const input = screen.getByLabelText('Card last 4 digits')
+    await user.type(input, '12')
+    await user.click(screen.getByRole('button', { name: 'Pay $20' }))
+
+    expect(screen.getByText('Enter exactly 4 digits.')).toBeInTheDocument()
+    expect(payMutateMock).not.toHaveBeenCalled()
+
+    await user.clear(input)
+    await user.type(input, '0000')
+    await user.click(screen.getByRole('button', { name: 'Pay $20' }))
+
+    expect(payMutateMock).toHaveBeenCalledWith(
+      { bookingId: 'b1', cardLastFour: '0000' },
+      expect.anything(),
+    )
+  })
+
+  it('confirmed booking shows success and no pay form', () => {
+    useBookingMock.mockReturnValue({
+      data: makeBooking({
+        status: 'CONFIRMED',
+        payments: [
+          { id: 'p1', status: 'SUCCEEDED', amount_dollar: 20, transaction_reference: 'txn_1' },
+        ],
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    expect(screen.getByText(/Payment confirmed/)).toBeInTheDocument()
+    expect(screen.getByText('Succeeded')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+  })
+
+  it('failed booking (declined card) explains the release and links back to seat selection', () => {
+    useBookingMock.mockReturnValue({
+      data: makeBooking({
+        status: 'FAILED',
+        payments: [{ id: 'p1', status: 'FAILED', amount_dollar: 20 }],
+      }),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    expect(screen.getByText(/Payment was declined/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Pick seats again' })).toHaveAttribute(
+      'href',
+      '/events/e1/seats',
+    )
+    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+  })
+
+  it('shows an error state when the booking cannot be loaded (e.g. expired and deleted)', async () => {
+    useBookingMock.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: new Error('booking not found'),
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('booking not found')
+    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+  })
+})

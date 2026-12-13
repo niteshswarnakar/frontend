@@ -12,6 +12,7 @@ const fetchEventMock = vi.hoisted(() => vi.fn())
 vi.mock('../api', () => ({
   fetchEvents: vi.fn(),
   fetchEvent: fetchEventMock,
+  createEvent: vi.fn(),
 }))
 
 const event = {

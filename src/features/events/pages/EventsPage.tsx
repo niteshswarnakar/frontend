@@ -1,8 +1,13 @@
+import { Link } from 'react-router-dom'
+import { Plus } from 'lucide-react'
+
+import { Button } from '@/components/Button'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorState } from '@/components/ErrorState'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
 import { useApiError } from '@/hooks/useApiError'
+import { paths } from '@/routes/paths'
 
 import { EventCard } from '../components/EventCard'
 import { useEvents } from '../hooks'
@@ -13,7 +18,18 @@ export function EventsPage() {
 
   return (
     <div>
-      <PageHeader title="Events" description="Browse published concerts and pick your seats." />
+      <PageHeader
+        title="Events"
+        description="Browse published concerts and pick your seats."
+        actions={
+          <Link to={paths.createEvent}>
+            <Button>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Create event
+            </Button>
+          </Link>
+        }
+      />
 
       {eventsQuery.isPending && <LoadingState message="Loading events…" />}
 
@@ -30,6 +46,11 @@ export function EventsPage() {
         <EmptyState
           title="No events published yet"
           description="Published concerts will show up here as soon as they are available."
+          action={
+            <Link to={paths.createEvent}>
+              <Button>Create the first event</Button>
+            </Link>
+          }
         />
       )}
 
