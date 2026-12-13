@@ -1,3 +1,5 @@
+import { useEffect } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, CalendarDays, MapPin } from 'lucide-react'
 import { Link, useParams } from 'react-router-dom'
 
@@ -15,6 +17,7 @@ import type { TierAvailability } from '@/types'
 
 import { TierAvailabilityList } from '../components/TierAvailabilityList'
 import { useEvent } from '../hooks'
+import { eventKeys } from '../keys'
 
 function AvailabilityStat({ label, value }: { label: string; value: number }) {
   return (
@@ -46,9 +49,17 @@ function TotalsGrid({ totals }: { totals: TierAvailability }) {
 
 export function EventDetailPage() {
   const { eventId } = useParams()
+  const queryClient = useQueryClient()
   const eventQuery = useEvent(eventId)
   const errorMessage = useApiError(eventQuery.error)
   const event = eventQuery.data
+
+  // Full refresh on entering the page: invalidate the cached event detail
+  // so it refetches fresh (the embedded seat grid does the same for seats).
+  useEffect(() => {
+    if (!eventId) return
+    void queryClient.invalidateQueries({ queryKey: eventKeys.detail(eventId) })
+  }, [eventId, queryClient])
 
   if (!eventId) {
     return <ErrorState title="Missing event" message="No event selected." />

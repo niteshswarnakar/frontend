@@ -16,6 +16,7 @@ export function useEventSeats(eventId: string | undefined, options?: UseEventSea
       return fetchEventSeats(eventId)
     },
     enabled: Boolean(eventId),
+    staleTime: 0,
     refetchInterval: options?.refetchInterval,
   })
 }

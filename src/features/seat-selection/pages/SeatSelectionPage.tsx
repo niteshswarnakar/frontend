@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2 } from 'lucide-react'
 
 import { ApiError, toErrorMessage } from '@/api/errors'
@@ -31,6 +32,7 @@ import { getUserId, newIdempotencyKey } from '@/lib/user'
 import { BookingSummary } from '../components/BookingSummary'
 import { SeatMap } from '../components/SeatMap'
 import { useEventSeats } from '../hooks'
+import { seatSelectionKeys } from '../keys'
 
 import type { Booking } from '@/types'
 
@@ -39,6 +41,7 @@ const BOOKING_POLL_TICK_MS = 1_000
 
 export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { eventId } = useParams()
+  const queryClient = useQueryClient()
   const seatsQuery = useEventSeats(eventId, { refetchInterval: SEAT_POLL_INTERVAL_MS })
   const errorMessage = useApiError(seatsQuery.error)
 
@@ -166,14 +169,21 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
         clearActiveBooking()
         setNotice('Your hold expired and the seats were released.')
       }
-      // 409 seat-unavailable (and any other failure): server state wins.
       refetchSeats()
     },
     [clearActiveBooking, refetchSeats],
   )
 
-  // External side effects for inactive holds (state itself is derived
-  // above): drop the persisted hold and refresh the grid, once per booking.
+  useEffect(() => {
+    if (!eventId) return
+    try {
+      window.scrollTo(0, 0)
+    } catch {
+      // Scrolling is a nicety; ignore environments without it (tests).
+    }
+    void queryClient.invalidateQueries({ queryKey: seatSelectionKeys.seats(eventId) })
+  }, [eventId, queryClient])
+
   const inactiveBookingId = restoreInactive ? activeBookingId : null
   const expiredBookingId = holdExpiredLocal && !restoreInactive ? (rawBooking?.id ?? null) : null
   useEffect(() => {
@@ -182,28 +192,25 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
     refetchSeats()
   }, [inactiveBookingId, expiredBookingId, refetchSeats])
 
-  /**
-   * Best-effort release when the user leaves with a live hold instead of
-   * waiting for the 6-minute expiry: deletes every held seat (the last
-   * delete removes the booking server-side). Direct API calls, not the
-   * mutation hooks, so they survive unmount. Expiry remains the backstop
-   * if a delete fails (e.g. CORS preflight failing during unload).
-   */
-  const releaseBookingOnLeave = useCallback(async (booking: Booking) => {
-    if (releasingRef.current) return
-    releasingRef.current = true
-    try {
-      for (const seat of booking.seats) {
-        await removeSeatFromBooking(booking.id, seat.seat_id)
+  const releaseBookingOnLeave = useCallback(
+    async (booking: Booking) => {
+      if (releasingRef.current) return
+      releasingRef.current = true
+      try {
+        for (const seat of booking.seats) {
+          await removeSeatFromBooking(booking.id, seat.seat_id)
+        }
+      } catch {
+        // Best effort only — the server expiry worker releases the hold.
+      } finally {
+        void queryClient.invalidateQueries({
+          queryKey: seatSelectionKeys.seats(booking.event_id),
+        })
       }
-    } catch {
-      // Best effort only — the server expiry worker releases the hold.
-    }
-  }, [])
+    },
+    [queryClient],
+  )
 
-  // SPA navigation away (back button, nav link): release on unmount. The
-  // microtask defer distinguishes a real unmount from React StrictMode's
-  // simulated unmount/remount, which re-runs effects synchronously first.
   useEffect(() => {
     mountedRef.current = true
     return () => {

@@ -18,6 +18,9 @@ export function useEvent(eventId: string | undefined) {
       return fetchEvent(eventId)
     },
     enabled: Boolean(eventId),
+    // Always refetch when navigating into the event detail page (cached
+    // data still renders instantly while the refetch runs).
+    staleTime: 0,
   })
 }
 

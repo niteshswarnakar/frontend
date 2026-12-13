@@ -1,4 +1,5 @@
 import { StrictMode } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -90,12 +91,17 @@ function succeedWith(booking: Booking) {
 }
 
 function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
   return render(
-    <MemoryRouter initialEntries={['/events/e1/seats']}>
-      <Routes>
-        <Route path="/events/:eventId/seats" element={<SeatSelectionPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/events/e1/seats']}>
+        <Routes>
+          <Route path="/events/:eventId/seats" element={<SeatSelectionPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   )
 }
 
@@ -412,11 +418,15 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
 
     render(
       <StrictMode>
-        <MemoryRouter initialEntries={['/events/e1/seats']}>
-          <Routes>
-            <Route path="/events/:eventId/seats" element={<SeatSelectionPage />} />
-          </Routes>
-        </MemoryRouter>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <MemoryRouter initialEntries={['/events/e1/seats']}>
+            <Routes>
+              <Route path="/events/:eventId/seats" element={<SeatSelectionPage />} />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
       </StrictMode>,
     )
 
@@ -424,6 +434,15 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     // Give the deferred unmount microtask a chance to (not) fire.
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(removeSeatDirectMock).not.toHaveBeenCalled()
+  })
+
+  it('scrolls to the top when entering the seat grid (full refresh)', () => {
+    const scrollSpy = vi.fn()
+    window.scrollTo = scrollSpy as typeof window.scrollTo
+
+    renderPage()
+
+    expect(scrollSpy).toHaveBeenCalledWith(0, 0)
   })
 
   it('restores a saved pending hold on load (my seats + countdown)', () => {
