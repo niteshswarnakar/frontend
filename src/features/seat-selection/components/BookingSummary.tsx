@@ -1,7 +1,10 @@
+import { useState } from 'react'
 import { Clock, CreditCard } from 'lucide-react'
 
 import { Button } from '@/components/Button'
+import { DemoPaymentCodeInput } from '@/components/DemoPaymentCodeInput'
 import { cn } from '@/lib/cn'
+import { validateDemoPaymentCode } from '@/lib/demoPayment'
 import { formatUsd } from '@/lib/format'
 
 import type { Booking } from '@/types'
@@ -29,6 +32,21 @@ export function BookingSummary({
   const seats = booking?.seats ?? []
   const total = booking?.total_amount_dollar ?? 0
   const canPay = seats.length > 0
+  const [paymentCode, setPaymentCode] = useState('')
+  const [cardError, setCardError] = useState<string | null>(null)
+
+  const handlePay = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (isPaying) return
+    const error = validateDemoPaymentCode(paymentCode)
+    if (error) {
+      setCardError(error)
+      return
+    }
+    setCardError(null)
+    onPay(paymentCode)
+    setPaymentCode('')
+  }
 
   return (
     <aside className="flex max-h-[calc(100vh-6rem)] flex-col rounded-2xl border border-slate-700/60 bg-slate-950/60 p-5 backdrop-blur lg:sticky lg:top-20">
@@ -60,12 +78,21 @@ export function BookingSummary({
             </p>
           )}
 
-          <div className="mt-4 flex flex-col gap-3">
+          <form onSubmit={handlePay} className="mt-4 flex flex-col gap-3" noValidate>
+            <DemoPaymentCodeInput
+              value={paymentCode}
+              onChange={(value) => {
+                setPaymentCode(value)
+                if (cardError) setCardError(null)
+              }}
+              error={cardError ?? undefined}
+              disabled={isPaying || isReleasing}
+            />
             <Button
+              type="submit"
               className="w-full"
               loading={isPaying}
               disabled={!canPay || isReleasing}
-              onClick={() => onPay('4242')}
             >
               <CreditCard className="h-4 w-4" aria-hidden="true" />
               {isPaying ? 'Processing…' : `Pay ${formatUsd(total)}`}
@@ -81,9 +108,9 @@ export function BookingSummary({
               {isReleasing ? 'Releasing…' : 'Release seats'}
             </Button>
             <p className="text-center text-xs text-slate-500">
-              Simulated payment — no card details required.
+              Simulated payment — no real card details are collected.
             </p>
-          </div>
+          </form>
 
           <ul className="mt-4 min-h-0 flex-1 space-y-2 overflow-y-auto border-t border-slate-800 pt-3 pr-1">
             {seats.map((seat) => (

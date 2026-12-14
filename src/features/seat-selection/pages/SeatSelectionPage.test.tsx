@@ -310,6 +310,7 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
 
     renderPage()
 
+    await user.type(screen.getByLabelText('Demo payment code'), '4242')
     await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
 
     expect(payMutateMock).toHaveBeenCalledWith(
@@ -322,7 +323,28 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     expect(screen.getByText('GA-1')).toBeInTheDocument()
   })
 
-  it('declined payment clears the hold and shows the failure message', async () => {
+  it('pay with an invalid demo code shows an error and does not call the gateway', async () => {
+    const user = userEvent.setup()
+    useBookingMock.mockReturnValue({
+      data: makeBooking(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+    seedActiveBooking()
+
+    renderPage()
+
+    await user.type(screen.getByLabelText('Demo payment code'), '12')
+    await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
+
+    expect(screen.getByText('Enter exactly 4 digits.')).toBeInTheDocument()
+    expect(screen.getByText(/Test payment codes/)).toBeInTheDocument()
+    expect(payMutateMock).not.toHaveBeenCalled()
+  })
+
+  it('any code other than 4242 fails without releasing the hold, then 4242 confirms on retry', async () => {
     const user = userEvent.setup()
     useBookingMock.mockReturnValue({
       data: makeBooking(),
@@ -334,9 +356,15 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
     payMutateMock.mockImplementation(
       succeedWith(
         makeBooking({
-          status: 'FAILED',
-          seats: [],
-          payments: [{ id: 'p1', status: 'FAILED', amount_dollar: 10 }],
+          status: 'CONFIRMED',
+          payments: [
+            {
+              id: 'p1',
+              status: 'SUCCEEDED',
+              amount_dollar: 10,
+              transaction_reference: 'txn_1',
+            },
+          ],
         }),
       ),
     )
@@ -344,11 +372,33 @@ describe('SeatSelectionPage tap flow (server-driven)', () => {
 
     renderPage()
 
+    const input = screen.getByLabelText('Demo payment code')
+    await user.type(input, '0000')
     await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
 
-    expect(screen.getByText(/Payment failed/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Seat GA-1, GA, available' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Pay \$10/ })).not.toBeInTheDocument()
+    expect(payMutateMock).not.toHaveBeenCalled()
+    expect(screen.getByText(/Payment failed — this demo code was declined/)).toBeInTheDocument()
+    expect(screen.getByText(/Only 4242 succeeds/)).toBeInTheDocument()
+    expect(screen.getByText(/still held/)).toBeInTheDocument()
+    // Hold preserved: pay form + held seats are still shown for a retry.
+    expect(screen.getByRole('button', { name: /Pay \$10/ })).toBeInTheDocument()
+    expect(screen.getByText('GA-1')).toBeInTheDocument()
+
+    // Another non-4242 code (1234) also fails without reaching the backend.
+    await user.type(input, '1234')
+    await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
+    expect(payMutateMock).not.toHaveBeenCalled()
+    expect(screen.getByText(/Payment failed — this demo code was declined/)).toBeInTheDocument()
+
+    await user.type(input, '4242')
+    await user.click(screen.getByRole('button', { name: /Pay \$10/ }))
+
+    expect(payMutateMock).toHaveBeenCalledWith(
+      { bookingId: 'b1', cardLastFour: '4242' },
+      expect.anything(),
+    )
+    expect(screen.queryByText(/Payment failed/)).not.toBeInTheDocument()
+    expect(screen.getByText('Booking confirmed')).toBeInTheDocument()
   })
 
   it('releases held seats when the page is left (unmount)', async () => {

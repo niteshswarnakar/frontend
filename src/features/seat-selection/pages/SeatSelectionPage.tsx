@@ -26,6 +26,7 @@ import {
 import { useApiError } from '@/hooks/useApiError'
 import { useNow } from '@/hooks/useNow'
 import { env } from '@/config/env'
+import { isDemoPaymentFailure } from '@/lib/demoPayment'
 import { formatRemaining, formatUsd } from '@/lib/format'
 import { getUserId, newIdempotencyKey } from '@/lib/user'
 
@@ -296,7 +297,15 @@ export function SeatSelectionPage({ embedded = false }: { embedded?: boolean } =
 
   const handlePay = (cardLastFour: string) => {
     const booking = activeBooking
-    if (!booking || booking.seats.length === 0) return
+    if (!booking || booking.seats.length === 0 || payBooking.isPending) return
+    // Only 4242 succeeds. Any other 4-digit code is a simulated decline handled
+    // without a backend call, so the hold (and its countdown) stays live for a retry.
+    if (isDemoPaymentFailure(cardLastFour)) {
+      setNotice(
+        'Payment failed — this demo code was declined. Only 4242 succeeds. Your seats are still held; try again before your hold expires.',
+      )
+      return
+    }
     setNotice(null)
     payBooking.mutate(
       { bookingId: booking.id, cardLastFour },

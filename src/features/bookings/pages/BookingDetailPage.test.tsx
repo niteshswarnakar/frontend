@@ -94,10 +94,15 @@ describe('BookingDetailPage', () => {
     expect(screen.getByText('GA-2')).toBeInTheDocument()
     expect(screen.getByText('$20')).toBeInTheDocument()
     expect(screen.getByText(/Seats held for \d+:\d{2}/)).toBeInTheDocument()
-    expect(screen.getByLabelText('Card last 4 digits')).toBeInTheDocument()
+    expect(screen.getByLabelText('Demo payment code')).toBeInTheDocument()
+    expect(screen.getByText(/Test payment codes/)).toBeInTheDocument()
+    expect(screen.getByText(/Successful payment/)).toBeInTheDocument()
+    expect(screen.getByText(/Failed payment/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Demo payment code')).toHaveAttribute('autocomplete', 'off')
+    expect(screen.getByLabelText('Demo payment code')).toHaveAttribute('maxlength', '4')
   })
 
-  it('pay requires exactly 4 digits, then submits card_last_four', async () => {
+  it('pay rejects empty/short codes, then submits 4242 to the backend', async () => {
     const user = userEvent.setup()
     useBookingMock.mockReturnValue({
       data: makeBooking(),
@@ -109,19 +114,59 @@ describe('BookingDetailPage', () => {
 
     renderPage()
 
-    const input = screen.getByLabelText('Card last 4 digits')
+    const input = screen.getByLabelText('Demo payment code')
+    await user.click(screen.getByRole('button', { name: 'Pay $20' }))
+    expect(screen.getByText('Enter your demo payment code.')).toBeInTheDocument()
+    expect(payMutateMock).not.toHaveBeenCalled()
+
     await user.type(input, '12')
     await user.click(screen.getByRole('button', { name: 'Pay $20' }))
-
     expect(screen.getByText('Enter exactly 4 digits.')).toBeInTheDocument()
     expect(payMutateMock).not.toHaveBeenCalled()
 
     await user.clear(input)
-    await user.type(input, '0000')
+    await user.type(input, '4242')
     await user.click(screen.getByRole('button', { name: 'Pay $20' }))
 
     expect(payMutateMock).toHaveBeenCalledWith(
-      { bookingId: 'b1', cardLastFour: '0000' },
+      { bookingId: 'b1', cardLastFour: '4242' },
+      expect.anything(),
+    )
+  })
+
+  it('any code other than 4242 fails without a backend call, keeps the hold, and allows retry', async () => {
+    const user = userEvent.setup()
+    useBookingMock.mockReturnValue({
+      data: makeBooking(),
+      isPending: false,
+      isError: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+
+    renderPage()
+
+    const input = screen.getByLabelText('Demo payment code')
+    await user.type(input, '0000')
+    await user.click(screen.getByRole('button', { name: 'Pay $20' }))
+
+    expect(payMutateMock).not.toHaveBeenCalled()
+    expect(screen.getByText(/Payment failed — this demo code was declined/)).toBeInTheDocument()
+    expect(screen.getByText(/Only 4242 succeeds/)).toBeInTheDocument()
+    expect(screen.getByText(/Your seats are still held/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Demo payment code')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pay $20' })).toBeInTheDocument()
+
+    // Another non-4242 code (1234) also fails without reaching the backend.
+    await user.type(input, '1234')
+    await user.click(screen.getByRole('button', { name: 'Pay $20' }))
+    expect(payMutateMock).not.toHaveBeenCalled()
+    expect(screen.getByText(/Payment failed — this demo code was declined/)).toBeInTheDocument()
+
+    await user.type(input, '4242')
+    await user.click(screen.getByRole('button', { name: 'Pay $20' }))
+    expect(payMutateMock).toHaveBeenCalledWith(
+      { bookingId: 'b1', cardLastFour: '4242' },
       expect.anything(),
     )
   })
@@ -147,7 +192,7 @@ describe('BookingDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Your ticket' })).toBeInTheDocument()
     expect(screen.getByText('Neon Nights')).toBeInTheDocument()
     expect(screen.getByText('Succeeded')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Demo payment code')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Download ticket/ }))
     await waitFor(() =>
@@ -177,7 +222,7 @@ describe('BookingDetailPage', () => {
       'href',
       '/events/e1/seats',
     )
-    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Demo payment code')).not.toBeInTheDocument()
   })
 
   it('shows an error state when the booking cannot be loaded (e.g. expired and deleted)', async () => {
@@ -192,6 +237,6 @@ describe('BookingDetailPage', () => {
     renderPage()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('booking not found')
-    expect(screen.queryByLabelText('Card last 4 digits')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Demo payment code')).not.toBeInTheDocument()
   })
 })

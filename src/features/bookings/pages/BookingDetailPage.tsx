@@ -4,13 +4,14 @@ import { ArrowLeft, CheckCircle2, Clock, CreditCard, XCircle } from 'lucide-reac
 
 import { Badge } from '@/components/Badge'
 import { Button } from '@/components/Button'
+import { DemoPaymentCodeInput } from '@/components/DemoPaymentCodeInput'
 import { ErrorState } from '@/components/ErrorState'
-import { Input } from '@/components/Input'
 import { LoadingState } from '@/components/LoadingState'
 import { PageHeader } from '@/components/PageHeader'
 import { useApiError } from '@/hooks/useApiError'
 import { useEvent } from '@/features/events/hooks'
 import { cn } from '@/lib/cn'
+import { isDemoPaymentFailure, validateDemoPaymentCode } from '@/lib/demoPayment'
 import { formatDateTime, formatRemaining, formatUsd } from '@/lib/format'
 import { paths } from '@/routes/paths'
 
@@ -84,8 +85,9 @@ export function BookingDetailPage() {
   const errorMessage = useApiError(bookingQuery.error)
   const payErrorMessage = useApiError(payMutation.error)
 
-  const [cardLastFour, setCardLastFour] = useState('')
+  const [paymentCode, setPaymentCode] = useState('')
   const [cardError, setCardError] = useState<string | null>(null)
+  const [demoPaymentFailed, setDemoPaymentFailed] = useState(false)
 
   const booking = bookingQuery.data
   const isPendingPayment = booking?.status === 'PENDING_PAYMENT'
@@ -100,16 +102,27 @@ export function BookingDetailPage() {
 
   const handlePay = (event: React.FormEvent) => {
     event.preventDefault()
-    if (!/^\d{4}$/.test(cardLastFour)) {
-      setCardError('Enter exactly 4 digits.')
+    if (payMutation.isPending) return
+    const error = validateDemoPaymentCode(paymentCode)
+    if (error) {
+      setCardError(error)
+      return
+    }
+    // Only 4242 succeeds. Any other 4-digit code is a simulated decline handled
+    // without a backend call, so the hold (and its countdown) stays live for a retry.
+    if (isDemoPaymentFailure(paymentCode)) {
+      setCardError(null)
+      setDemoPaymentFailed(true)
+      setPaymentCode('')
       return
     }
     setCardError(null)
+    setDemoPaymentFailed(false)
     payMutation.mutate(
-      { bookingId, cardLastFour },
+      { bookingId, cardLastFour: paymentCode },
       {
         onSuccess: () => {
-          setCardLastFour('')
+          setPaymentCode('')
         },
       },
     )
@@ -253,9 +266,18 @@ export function BookingDetailPage() {
                 Pay (simulated)
               </h2>
               <p className="mt-1 text-sm text-slate-400">
-                Enter the last 4 digits of your card. Simulated gateway: <code>0000</code> declines,
-                any other 4 digits succeeds.
+                Enter a demo payment code — no real card details are collected.
               </p>
+
+              {demoPaymentFailed && (
+                <p
+                  role="alert"
+                  className="mt-3 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-200"
+                >
+                  Payment failed — this demo code was declined. Only 4242 succeeds. Your seats are
+                  still held; try again before your hold expires.
+                </p>
+              )}
 
               {payErrorMessage && (
                 <p
@@ -268,23 +290,21 @@ export function BookingDetailPage() {
 
               <form
                 onSubmit={handlePay}
-                className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end"
+                className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-start"
                 noValidate
               >
-                <Input
-                  label="Card last 4 digits"
-                  inputMode="numeric"
-                  autoComplete="cc-number"
-                  placeholder="4242"
-                  maxLength={4}
-                  value={cardLastFour}
-                  onChange={(event) => {
-                    setCardLastFour(event.target.value.replace(/\D/g, '').slice(0, 4))
-                    if (cardError) setCardError(null)
-                  }}
-                  error={cardError ?? undefined}
-                  disabled={holdExpired || payMutation.isPending}
-                />
+                <div className="min-w-0 flex-1">
+                  <DemoPaymentCodeInput
+                    value={paymentCode}
+                    onChange={(value) => {
+                      setPaymentCode(value)
+                      if (cardError) setCardError(null)
+                      if (demoPaymentFailed) setDemoPaymentFailed(false)
+                    }}
+                    error={cardError ?? undefined}
+                    disabled={holdExpired || payMutation.isPending}
+                  />
+                </div>
                 <Button
                   type="submit"
                   size="lg"

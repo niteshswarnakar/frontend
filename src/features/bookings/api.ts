@@ -74,10 +74,13 @@ export async function removeSeatFromBooking(bookingId: string, seatId: string): 
 }
 
 /**
- * Simulated gateway: `card_last_four` `"0000"` declines (booking `FAILED`,
- * seats released); any other value succeeds (booking `CONFIRMED`, seats
- * `SOLD`). Both outcomes return 200 with the updated booking; paying a
- * settled/expired booking is a 409.
+ * Simulated gateway (backend decides the outcome of submitted codes):
+ * `card_last_four` `"0000"` declines (booking `FAILED`, seats released); any
+ * other value succeeds (booking `CONFIRMED`, seats `SOLD`). Both outcomes
+ * return 200 with the updated booking; paying a settled/expired booking is a
+ * 409. The demo UI only submits the success code `4242` here — every other
+ * 4-digit code is intercepted locally as a simulated decline, so a failed
+ * demo attempt keeps the hold for a retry.
  */
 export async function payBooking(bookingId: string, cardLastFour: string): Promise<Booking> {
   const { data, response } = await api.POST('/bookings/{id}/pay', {
